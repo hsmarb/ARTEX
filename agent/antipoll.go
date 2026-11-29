@@ -114,3 +114,42 @@ func (d *pollLoopDetector) reset() {
 	d.repeats = 0
 	d.sawSleep = false
 }
+
+// ErrHookDenyLoopDetected is returned when a worker's tool calls are refused by
+// the platform guard (intercept rule or target gate) several times in a row: the
+// agent keeps re-issuing blocked calls, burning turns with zero progress instead
+// of changing tactic. In run #1 this was the "zero-probe death" spiral
+// (#31/#44/#48…): a first Write was hook-blocked and the worker spun to max_turns
+// → "exhausted" → the planner re-dispatched the same direction. Tripping this
+// stops the worker early and lets the engine mark the intent blocked WITH a reason.
+var ErrHookDenyLoopDetected = errors.New("hook-deny loop detected: tool calls repeatedly refused by the platform guard; stopping the worker and marking the intent blocked with a reason instead of burning the budget")
+
+const hookDenyRepeatThreshold = 3
+
+// hookDenyMarker is the uniform prefix of every platform-guard block message
+// (guard.systemBlockMessage and guard.TargetBlockMessage). A tool_result carrying
+// it is an ARTEX-platform refusal — not a target-side defense (a 403/WAF) and not
+// a normal tool error — so it is the reliable signal of a guard denial.
+const hookDenyMarker = "[ARTEX platform control, not target defense]"
+
+type hookDenyDetector struct {
+	consecutive int
+}
+
+func newHookDenyDetector() *hookDenyDetector { return &hookDenyDetector{} }
+
+// onToolResult counts consecutive platform-guard denials. Any tool result that is
+// not a guard denial (a tool that actually ran — success or a genuine error, a
+// target 403, a budget/steering control message) resets the streak. Returns true
+// once the streak reaches the threshold.
+func (d *hookDenyDetector) onToolResult(output string) bool {
+	if d == nil {
+		return false
+	}
+	if strings.Contains(output, hookDenyMarker) {
+		d.consecutive++
+		return d.consecutive >= hookDenyRepeatThreshold
+	}
+	d.consecutive = 0
+	return false
+}

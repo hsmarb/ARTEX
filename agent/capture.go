@@ -39,6 +39,7 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 	ctx, cancelPoll := context.WithCancelCause(ctx)
 	defer cancelPoll(nil)
 	pollDet := newPollLoopDetector()
+	hookDenyDet := newHookDenyDetector()
 	gateHooks, _ := gateConstantHooksFromContext(ctx)
 	gateDet := newGateConstantDetector(gateHooks)
 	ctx, auditTrace := intercept.WithTrace(ctx, input, approvalHistory(s.Messages()))
@@ -142,6 +143,10 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 			if pollDet.onToolResult(ev.ToolResult.ToolUseID, out, ev.ToolResult.IsError) {
 				cancelPoll(ErrPollLoopDetected)
 				return finalText, reason, ErrPollLoopDetected
+			}
+			if hookDenyDet.onToolResult(out) {
+				cancelPoll(ErrHookDenyLoopDetected)
+				return finalText, reason, ErrHookDenyLoopDetected
 			}
 		case harness.KindText:
 			addDelta("text", ev.Text)
