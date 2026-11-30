@@ -117,6 +117,40 @@ func TestMarkdownFindingQuality(t *testing.T) {
 	}
 }
 
+// Capture-gap caveat: when traffic capture was active for the task, a finding
+// that bound zero traffic is suspect (a probe may have bypassed the recording
+// proxy), so the report says so loudly. With traffic bound, or with capture
+// inactive, the caveat must not appear — the second case is a different, already
+// separately noted state, and nagging every static finding would be noise.
+func TestMarkdownCaptureGapCaveat(t *testing.T) {
+	const caveat = "- **Capture gap**:"
+	node := reportNode(8, "medium", "captcha-bypass")
+
+	unbound := map[int64]db.FindingQuality{
+		8: {FindingMeta: db.FindingMeta{ID: 1, Status: db.FindingPending, TrafficCount: 0}, PoeLevel: 0, VerificationStatus: db.VerificationUnverified},
+	}
+	md := Markdown(Input{Title: "t", GeneratedAt: time.Unix(0, 0), Findings: []*db.Node{node}, Quality: unbound, CaptureActive: true})
+	if !strings.Contains(md, caveat) {
+		t.Errorf("capture active + 0 bound traffic must warn about the capture gap\n%s", md)
+	}
+	if !strings.Contains(md, "- **Proof**: no bound traffic evidence") {
+		t.Errorf("the honest zero-traffic proof line must still be present\n%s", md)
+	}
+
+	// Traffic bound: the finding has captured evidence, so no capture gap.
+	bound := map[int64]db.FindingQuality{
+		8: {FindingMeta: db.FindingMeta{ID: 1, Status: db.FindingConfirmed, TrafficCount: 2}, PoeLevel: 3, VerificationStatus: db.VerificationVerified},
+	}
+	if md := Markdown(Input{Title: "t", Findings: []*db.Node{node}, Quality: bound, CaptureActive: true}); strings.Contains(md, caveat) {
+		t.Errorf("a finding with bound traffic must not carry the capture-gap caveat\n%s", md)
+	}
+
+	// Capture inactive: zero traffic is the ordinary off-capture state, not a gap.
+	if md := Markdown(Input{Title: "t", Findings: []*db.Node{node}, Quality: unbound, CaptureActive: false}); strings.Contains(md, caveat) {
+		t.Errorf("with capture inactive the caveat must not appear\n%s", md)
+	}
+}
+
 // A finding node without a standalone row was never assessed: say so, and do not
 // print a poe level or verification verdict that nobody produced.
 func TestMarkdownFindingQualityNoRow(t *testing.T) {

@@ -30,6 +30,14 @@ type Quality struct {
 	EvidenceVersion       int64  // version of the evidence bound to the row
 	ReportEvidenceVersion int64  // evidence version the stored report was written against
 
+	// CaptureActive marks that traffic capture was active for the task at report
+	// time. When set, a finding that bound zero traffic is suspect, not merely
+	// thin: the engagement was recording, yet this finding rests on nothing
+	// captured — the signature of a probe that bypassed the recording proxy (a
+	// harness opening its own sockets outside HTTP_PROXY). qualityBullets turns
+	// that into an explicit caveat.
+	CaptureActive bool
+
 	// Missing marks a finding node with no standalone findings row at all: no
 	// PoE level, no verification state and no traffic binding was ever recorded.
 	// It is distinct from a row that exists and says unverified.
@@ -58,7 +66,7 @@ func reportStale(report string, evidenceVersion, reportEvidenceVersion int64) bo
 // qualityFromRows builds a Quality from the report's single quality lookup,
 // keyed by finding node id. A nil map means the lookup itself failed
 // (unavailable); an empty map means the task genuinely has no standalone rows.
-func qualityFromRows(nodeID int64, rows map[int64]db.FindingQuality) Quality {
+func qualityFromRows(nodeID int64, rows map[int64]db.FindingQuality, captureActive bool) Quality {
 	if rows == nil {
 		return Quality{Unavailable: true}
 	}
@@ -77,6 +85,7 @@ func qualityFromRows(nodeID int64, rows map[int64]db.FindingQuality) Quality {
 		Report:                q.Report,
 		EvidenceVersion:       q.EvidenceVersion,
 		ReportEvidenceVersion: q.ReportEvidenceVersion,
+		CaptureActive:         captureActive,
 	}
 }
 
@@ -129,6 +138,14 @@ func qualityBullets(q Quality, alwaysProof bool) string {
 		} else {
 			b.WriteString("- **Proof**: no bound traffic evidence\n")
 		}
+	}
+	// Capture was recording for this task, yet nothing is bound to this finding:
+	// the signature of a probe that bypassed the recording proxy (a harness opening
+	// its own sockets outside HTTP_PROXY). An unbound finding in a recording
+	// engagement is unconfirmed, not merely thin — say so, so no reader mistakes an
+	// unverifiable live claim for a proven one.
+	if q.CaptureActive && q.TrafficCount == 0 {
+		b.WriteString("- **Capture gap**: traffic capture was active but no exchange is bound to this finding — any live/HTTP claim here is unverifiable from recorded traffic (a probe may have bypassed the recording proxy); treat as unconfirmed until reproduced with bound traffic.\n")
 	}
 	if note := oneLine(q.VerificationNote); note != "" {
 		fmt.Fprintf(&b, "- **Verification note**: %s\n", note)
