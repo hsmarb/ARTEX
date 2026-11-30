@@ -10,6 +10,7 @@ import (
 )
 
 const IntentBlockedLLMQuota = "llm_quota_exhausted"
+const IntentBlockedHookDenied = "tool_calls_hook_denied"
 
 // TaskLLMProfile is one ordered entry in a task's explicit failover chain.
 type TaskLLMProfile struct {

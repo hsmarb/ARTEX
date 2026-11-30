@@ -258,7 +258,11 @@ func seedPrompts(pg *db.DB) {
 // flag and, if kept, wrapped so the model sees the DB-overridden description/schema
 // and default params get injected. MCP/skill/host tools have no row and pass through.
 func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
-	agent.SetFindingTrafficBindingEnabled(func() bool { return pg.GetBool(settingAgentTrafficBinding, false) })
+	// C1b: evidence binding defaults to the traffic-capture setting, so turning on
+	// capture also turns on binding unless an operator explicitly disables binding.
+	// Prevents the run-#1 footgun (capture on, binding unset -> findings had no bound
+	// evidence and the "captured evidence" goals could never close).
+	agent.SetFindingTrafficBindingEnabled(func() bool { return pg.GetBool(settingAgentTrafficBinding, pg.GetBool(settingTrafficCapture, false)) })
 	agent.SetTrafficCaptureEnabled(func() bool { return pg.GetBool(settingTrafficCapture, false) })
 	// Seed the built-in domain tools (first-insert only; DO NOTHING preserves edits).
 	// No startup prune: rows we didn't seed are left alone so future user-defined

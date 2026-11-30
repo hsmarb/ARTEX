@@ -1387,6 +1387,18 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		e.touch(t.ID)
 		return true
 	}
+	if errors.Is(err, agent.ErrHookDenyLoopDetected) || errors.Is(workCause, agent.ErrHookDenyLoopDetected) {
+		// Repeated platform-guard denials: stop the worker and mark the intent
+		// blocked WITH a reason, so the planner re-strategizes instead of the worker
+		// burning its whole budget to "exhausted" (run #1 #31/#44/#48… zero-probe deaths).
+		if perr := t.Store.SettleIntentClaimBlocked(intent.ID, token, db.IntentBlockedHookDenied); perr != nil {
+			log.Printf("[worker %s] task %s intent #%d failed to mark blocked after hook-deny loop: %v", name, t.ID, intent.ID, perr)
+		}
+		log.Printf("[worker %s] task %s intent #%d stopped after repeated platform-guard denials (blocked: %s)", name, t.ID, intent.ID, db.IntentBlockedHookDenied)
+		e.touch(t.ID)
+		t.NotifyDone(intent.ID) // graph changed -> wake the planner to re-strategize
+		return true
+	}
 	// if a pause cancelled this run mid-flight, return the intent to the frontier
 	// so it is re-claimed on resume — the worker will resume the prior LLM
 	// conversation from its transcript instead of restarting from scratch.
