@@ -21,6 +21,13 @@ type Input struct {
 	Findings    []*db.Node
 	Coverage    *db.CoverageLedger // nil when the task's coverage feature is off
 
+	// CaptureActive is the task's live traffic-capture state at report time. When
+	// true, qualityBullets flags any finding that bound zero traffic as a capture
+	// gap: the engagement was recording, so an unbound finding may rest on a probe
+	// that bypassed the recording proxy (a harness opening its own sockets outside
+	// HTTP_PROXY), which leaves no captured evidence to verify it.
+	CaptureActive bool
+
 	// Quality carries the standalone findings-row data (poe level, verification
 	// state, the two attestations, both evidence versions and the reporter-written
 	// body) keyed by finding node id, from the report's single quality lookup. The
@@ -95,7 +102,7 @@ func Markdown(in Input) string {
 		fs := make([]findingView, 0, len(in.Findings))
 		for _, n := range in.Findings {
 			v := parseFinding(n)
-			v.Q = qualityFromRows(n.ID, in.Quality)
+			v.Q = qualityFromRows(n.ID, in.Quality, in.CaptureActive)
 			fs = append(fs, v)
 		}
 		sort.SliceStable(fs, func(i, j int) bool { return sevRank[fs[i].Severity] < sevRank[fs[j].Severity] })
