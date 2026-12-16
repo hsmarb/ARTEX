@@ -1158,9 +1158,6 @@ func ruleMatchesState(r compiledRule, ms *matchState) bool {
 		subject, lower, lowerOK = ms.toolSubject()
 	case "tool_input":
 		subject, lower, lowerOK = ms.rawSubject()
-		if s := toolInputSubject(r.Name, ms.toolName, ms.input); s != subject {
-			subject, lower, lowerOK = s, "", false
-		}
 	default:
 		return false
 	}
@@ -1190,34 +1187,6 @@ func textRuleMatchesFast(r compiledRule, subject, lower string, lowerOK bool) bo
 		return r.re.MatchString(subject)
 	}
 	return strings.Contains(subject, r.Pattern)
-}
-
-// fileWriteTools write a file; their tool_input carries the file BODY
-// (content / new_string), which is data the agent authored, not a command it is
-// about to run. A built-in command/destructive rule must not fire on that body —
-// e.g. a pentest report that mentions "DELETE /api/x" or a test script whose text
-// contains "requests.delete(" is not executing a delete.
-var fileWriteTools = map[string]bool{
-	"Write": true, "Edit": true, "MultiEdit": true, "NotebookEdit": true,
-}
-
-// toolInputSubject returns the string a tool_input rule matches against. Exec
-// tools (Bash, shell_*, …) keep the whole input, so the command is scanned. For a
-// file-write tool, a BUILT-IN rule matches only the destination path(s) — the same
-// fields risk.ScoreRisk scores Write/Edit by — so a rule aimed at commands or
-// endpoints never fires on the file content. User and [hardening] rules keep the
-// full input, so an operator can still intentionally scan a file's content.
-func toolInputSubject(ruleName, toolName string, input []byte) string {
-	if fileWriteTools[toolName] && strings.HasPrefix(ruleName, builtinRulePrefix) {
-		var in struct {
-			FilePath     string `json:"file_path"`
-			Path         string `json:"path"`
-			NotebookPath string `json:"notebook_path"`
-		}
-		_ = json.Unmarshal(input, &in)
-		return in.FilePath + "\n" + in.Path + "\n" + in.NotebookPath
-	}
-	return string(input)
 }
 
 func defaultMessage(action, name string) string {
