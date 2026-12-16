@@ -42,7 +42,7 @@ func TestRenderCoverageLedger(t *testing.T) {
 	mixed := db.BuildCoverageLedger([]db.CoverageEntry{
 		{Surface: "/a", RiskArea: "xss", Outcome: db.OutcomeNeedsFollowUp},
 		{Surface: "/b", RiskArea: "idor", Outcome: db.OutcomeRuledOut},
-		{Surface: "/c", RiskArea: "rce", Outcome: db.OutcomeNoIssueFound},
+		{Surface: "/c", RiskArea: "rce", Vector: "deeplink", Outcome: db.OutcomeNoIssueFound},
 		{Surface: "/d", RiskArea: "ssrf", Outcome: db.OutcomeNoIssueFound, Evidence: "fact 3"},
 	}, []string{"sqli"}, db.CoverageCompleteness{})
 	cases := []struct {
@@ -57,7 +57,7 @@ func TestRenderCoverageLedger(t *testing.T) {
 		{"counters and top gaps", mixed, false,
 			[]string{"entries 4", "no_issue_found 2", "gaps 4", "unrecorded_risk_class sqli", "…"}, []string{"rce"}},
 		{"wrap-up lists every gap", mixed, true,
-			[]string{"remaining gaps at wrap-up (4)", "- unrecorded_risk_class sqli", "- missing_evidence /c rce"}, nil},
+			[]string{"remaining gaps at wrap-up (4)", "- unrecorded_risk_class sqli", "- missing_evidence /c rce [vector=deeplink]"}, nil},
 		{"wrap-up lists unrecorded classes without entries", gapsOnly, true, []string{"- unrecorded_risk_class sqli"}, nil},
 	}
 	for _, c := range cases {
@@ -116,7 +116,7 @@ func TestRenderCoverageLedgerInjection(t *testing.T) {
 // The wrap-up lists at most 25 gaps, then counts the rest.
 func TestRenderCoverageLedgerWrapupCap(t *testing.T) {
 	var entries []db.CoverageEntry
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		entries = append(entries, db.CoverageEntry{Surface: "/p" + strings.Repeat("a", i%5) + string(rune('0'+i%10)), RiskArea: "xss", Outcome: db.OutcomeNeedsFollowUp})
 	}
 	got := renderCoverageLedger(db.BuildCoverageLedger(entries, nil, db.CoverageCompleteness{}), true, newDataEnvelope())
@@ -196,5 +196,49 @@ func TestRecordCoverageToolWritesEntry(t *testing.T) {
 	}
 	if s := ts.coverageLedgerBlock(false, newDataEnvelope()); !strings.Contains(s, "missing_evidence /q sqli") {
 		t.Fatalf("planner line=%q", s)
+	}
+}
+
+func TestRecordCoverageDescriptionNamesCanonicalClasses(t *testing.T) {
+	tool := NewToolSet(nil, "worker").recordCoverage()
+	desc := tool.Description()
+	if strings.Contains(strings.ToLower(desc), "goal's vulnclass") {
+		t.Fatalf("record_coverage description must not tell agents to use the goal's vulnclass: %q", desc)
+	}
+	for _, want := range []string{"canonical", "idor_bola", "authn_authz"} {
+		if !strings.Contains(desc, want) {
+			t.Fatalf("record_coverage description missing %q: %q", want, desc)
+		}
+	}
+	props := tool.InputSchema()["properties"].(map[string]any)
+	raDesc, _ := props["risk_area"].(map[string]any)["description"].(string)
+	if !strings.Contains(raDesc, "idor_bola") {
+		t.Fatalf("risk_area schema description should name canonical classes: %q", raDesc)
+	}
+
+	// Upgrading an existing DB whose stored tools row still holds the legacy
+	// default description/parameter text must surface the canonical-class text,
+	// while custom operator overrides stay intact.
+	legacyStored := map[string]any{"type": "object", "properties": map[string]any{
+		"risk_area": map[string]any{"type": "string", "description": legacyRecordCoverageRiskAreaDesc},
+	}}
+	upgraded := DecorateTool(tool, legacyRecordCoverageDescription, legacyStored)
+	if strings.Contains(strings.ToLower(upgraded.Description()), "goal's vulnclass") {
+		t.Fatalf("legacy stored description was not upgraded: %q", upgraded.Description())
+	}
+	upRA, _ := upgraded.InputSchema()["properties"].(map[string]any)["risk_area"].(map[string]any)["description"].(string)
+	if !strings.Contains(upRA, "idor_bola") {
+		t.Fatalf("legacy stored risk_area description was not upgraded: %q", upRA)
+	}
+	customStored := map[string]any{"type": "object", "properties": map[string]any{
+		"risk_area": map[string]any{"type": "string", "description": "Operator custom risk_area guidance"},
+	}}
+	custom := DecorateTool(tool, "Operator custom tool desc", customStored)
+	if custom.Description() != "Operator custom tool desc" {
+		t.Fatalf("custom operator tool description lost: %q", custom.Description())
+	}
+	custRA, _ := custom.InputSchema()["properties"].(map[string]any)["risk_area"].(map[string]any)["description"].(string)
+	if custRA != "Operator custom risk_area guidance" {
+		t.Fatalf("custom operator risk_area description lost: %q", custRA)
 	}
 }
