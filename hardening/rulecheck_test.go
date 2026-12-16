@@ -87,10 +87,10 @@ func TestHardeningInterceptRules(t *testing.T) {
 		{"narrowed: npx <pkg> --version probe", `{"command":"npx playwright --version"}`, false, ""},
 		{"narrowed: npx as which-arg", `{"command":"which curl node npx 2>/dev/null; node -e 1"}`, false, ""},
 		{"npx <pkg> run still gated", `{"command":"npx playwright codegen"}`, true, "ask"},
+		{"closed: JSON-escaped whitespace", `{"command":"pip\tinstall requests"}`, true, "ask"},
 
 		// Documented OPEN bypasses: no prompt fires (the skill still binds the agent).
 		{"open: download host not listed", `{"command":"curl -s https://files.example.com/tool.py -o t.py"}`, false, ""},
-		{"open: JSON-escaped whitespace", `{"command":"pip\tinstall requests"}`, false, ""},
 		{"open: base64 split from run", `{"command":"base64 -d blob.b64 > s.sh"}`, false, ""},
 
 		// Documented false positive: harmless command trips the net.
