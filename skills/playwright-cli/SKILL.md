@@ -6,6 +6,13 @@ allowed-tools: Bash(playwright-cli:*) Bash(npx:*) Bash(npm:*)
 
 # Browser Automation with playwright-cli
 
+> **Pre-installed — do not install or probe for it.** `playwright-cli` is already on
+> the PATH (`/usr/local/bin/playwright-cli`) and the Chromium browsers are
+> pre-downloaded (`PLAYWRIGHT_BROWSERS_PATH`). Call `playwright-cli` directly. Do
+> **not** run `npx`/`npm`/`pip` to install it, check its version, or probe for it:
+> the hardening guard treats package-manager commands as installs, escalates to
+> operator approval, and cancels the work on timeout.
+
 ## Quick start
 
 ```bash
